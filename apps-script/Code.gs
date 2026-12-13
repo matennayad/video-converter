@@ -18,6 +18,7 @@
 
 const SUFFIX = '_קל.mp4';
 const SHARED_OUTPUT_FOLDER = 'סרטונים מומרים'; // for videos that someone else shared with you
+const MAX_PARTS = 12; // the most machines one video is split across (the workflow supports up to 12)
 
 // ------------------------------------------------------------------ cards
 
@@ -109,10 +110,14 @@ function onConvert(e) {
   const card = CardService.newCardBuilder()
     .setHeader(CardService.newCardHeader().setTitle(result.started.length ? '✅ נשלח להמרה' : '❌ לא נשלח'));
   const s = CardService.newCardSection();
+  if (result.problems.length) {
+    s.addWidget(CardService.newTextParagraph().setText('<b>❌ לא נשלחו:</b><br>' + result.problems.map(esc_).join('<br>')));
+  }
   if (result.started.length) {
     s.addWidget(CardService.newTextParagraph().setText('<b>נשלחו להמרה:</b><br>' + result.started.map(esc_).join('<br>')));
+    const when = result.minutes ? 'בעוד כ-' + result.minutes + ' דקות' : 'בעוד כמה דקות';
     s.addWidget(CardService.newTextParagraph().setText(
-      'בעוד בערך 20-40 דקות יופיע קובץ חדש עם הסיומת <b>' + SUFFIX + '</b> בתיקייה: <b>' +
+      when + ' יופיע קובץ חדש עם הסיומת <b>' + SUFFIX + '</b> בתיקייה: <b>' +
       result.folders.map(esc_).join(', ') + '</b><br>אפשר לסגור את החלון.'));
   }
   if (result.skipped.length) {
@@ -149,7 +154,9 @@ function runsSection_() {
     if (!runs.length) s.addWidget(CardService.newTextParagraph().setText('עדיין אין המרות.'));
     runs.forEach(r => {
       let state;
-      if (r.status !== 'completed') state = '⏳ בתהליך (' + minutes_(r.started, new Date()) + ' דק׳)';
+      if (r.status !== 'completed') {
+        state = '⏳ ' + (r.stage || 'בתהליך') + (r.left !== undefined ? ' · נותרו כ-' + Math.max(1, r.left) + ' דק׳' : '');
+      }
       else if (r.conclusion === 'success') state = '✅ הסתיים (' + minutes_(r.started, r.updated) + ' דק׳)';
       else if (r.conclusion === 'cancelled') state = 'בוטל';
       else state = '❌ נכשל (לחצו לפרטים)';
@@ -221,43 +228,70 @@ function realFile_(id) {
 }
 
 /**
- * Where the converted file goes: next to the original when it is yours;
- * otherwise (shared with you) in your own "סרטונים מומרים" folder, so nothing lands in other people's folders.
+ * Facts about the video from Drive: whether it can be converted, its length, and where the result goes:
+ * next to the original when it is yours; otherwise (shared with you) in your own "סרטונים מומרים" folder,
+ * so nothing lands in other people's folders.
  */
-function outputFolder_(fileId, driveToken) {
+function fileInfo_(fileId, driveToken) {
+  const info = {folder: null, size: -1, canDownload: true, durationMs: 0};
   const r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + fileId +
-      '?fields=ownedByMe,parents&supportsAllDrives=true', {
+      '?fields=ownedByMe,parents,size,capabilities/canDownload,videoMediaMetadata/durationMillis&supportsAllDrives=true', {
     headers: {Authorization: 'Bearer ' + driveToken},
     muteHttpExceptions: true
   });
   if (r.getResponseCode() === 200) {
     const meta = JSON.parse(r.getContentText());
+    if (meta.size !== undefined) info.size = Number(meta.size);
+    if (meta.capabilities && meta.capabilities.canDownload === false) info.canDownload = false;
+    if (meta.videoMediaMetadata && meta.videoMediaMetadata.durationMillis) {
+      info.durationMs = Number(meta.videoMediaMetadata.durationMillis);
+    }
     if (meta.ownedByMe && meta.parents && meta.parents.length) {
       try {
         const folder = DriveApp.getFolderById(meta.parents[0]);
-        return {id: folder.getId(), name: folder.getName()};
+        info.folder = {id: folder.getId(), name: folder.getName()};
       } catch (e) {
         // fall through to the shared-videos folder
       }
     }
   }
-  const found = DriveApp.getRootFolder().getFoldersByName(SHARED_OUTPUT_FOLDER);
-  const folder = found.hasNext() ? found.next() : DriveApp.getRootFolder().createFolder(SHARED_OUTPUT_FOLDER);
-  return {id: folder.getId(), name: folder.getName()};
+  if (!info.folder) {
+    const found = DriveApp.getRootFolder().getFoldersByName(SHARED_OUTPUT_FOLDER);
+    const folder = found.hasNext() ? found.next() : DriveApp.getRootFolder().createFolder(SHARED_OUTPUT_FOLDER);
+    info.folder = {id: folder.getId(), name: folder.getName()};
+  }
+  return info;
+}
+
+/** How many machines to use: about one per 8 minutes of video, up to 12. */
+function partsFor_(info) {
+  let minutes = info.durationMs / 60000;
+  if (!minutes && info.size > 0) minutes = info.size / (40 * 1024 * 1024); // ~40 MB per minute, a rough guess
+  return Math.max(1, Math.min(MAX_PARTS, Math.ceil((minutes || 60) / 8)));
 }
 
 /** שולח כל סרטון להמרה. resolution: 480 / 720 / 0 (מקורית). */
 function convertVideos(ids, resolution) {
   settings_(); // check the settings before doing anything
   const driveToken = ScriptApp.getOAuthToken(); // valid ~1 hour: enough for the cloud to download the file
-  const started = [], skipped = [], folders = {};
+  const started = [], skipped = [], problems = [], estimates = [], folders = {};
   ids.forEach(id => {
     const f = realFile_(id);
     if (!isVideoMime_(f.getMimeType())) {
       skipped.push(f.getName());
       return;
     }
-    const target = outputFolder_(f.getId(), driveToken);
+    const info = fileInfo_(f.getId(), driveToken);
+    if (info.size === 0) {
+      problems.push(f.getName() + ': הקובץ ריק (0 בתים). כנראה ההעלאה שלו לדרייב נכשלה.');
+      return;
+    }
+    if (!info.canDownload) {
+      problems.push(f.getName() + ': מי ששיתף את הקובץ חסם הורדה, ולכן אי אפשר להמיר אותו.');
+      return;
+    }
+    const target = info.folder;
+    const parts = partsFor_(info);
     const outName = f.getName().replace(/\.[^.]+$/, '') + SUFFIX;
 
     // An upload link for the new file only, in the same folder. It works without the token later on,
@@ -286,7 +320,9 @@ function convertVideos(ids, resolution) {
           name: f.getName(),
           token: driveToken,
           upload_url: uploadUrl,
-          resolution: String(resolution)
+          resolution: String(resolution),
+          parts: JSON.stringify(Array.from({length: parts}, (_, i) => i + 1)),
+          parts_count: parts
         }
       })
     });
@@ -295,22 +331,127 @@ function convertVideos(ids, resolution) {
     }
     started.push(f.getName());
     folders[target.name] = true;
+    rememberJob_(f.getName(), info.durationMs, parts);
+    estimates.push(estimateMinutes_(info.durationMs, parts));
   });
-  return {started: started, skipped: skipped, folders: Object.keys(folders)};
+  return {started: started, skipped: skipped, problems: problems, folders: Object.keys(folders),
+          minutes: estimates.length ? Math.max.apply(null, estimates) : 0};
 }
 
-/** ההמרות האחרונות והמצב שלהן. */
+/** ההמרות האחרונות, המצב שלהן, ולהמרות שרצות: השלב ובערך כמה זמן נשאר. */
 function recentRuns() {
-  const r = github_('/actions/runs?per_page=15');
+  const r = github_('/actions/runs?per_page=10');
   if (r.getResponseCode() !== 200) {
     throw new Error('לא הצלחתי לקרוא את המצב מ-GitHub (' + r.getResponseCode() + ')');
   }
-  return JSON.parse(r.getContentText()).workflow_runs.map(w => ({
-    title: w.display_title,
-    status: w.status,
-    conclusion: w.conclusion,
-    started: w.run_started_at || w.created_at,
-    updated: w.updated_at,
-    url: w.html_url
-  }));
+  const stats = stats_();
+  return JSON.parse(r.getContentText()).workflow_runs.map(w => {
+    const run = {
+      title: w.display_title,
+      status: w.status,
+      conclusion: w.conclusion,
+      started: w.run_started_at || w.created_at,
+      updated: w.updated_at,
+      url: w.html_url
+    };
+    const name = w.display_title.replace(/^המרה: /, '');
+    if (w.status !== 'completed') {
+      Object.assign(run, progress_(jobs_(w.id), recallJob_(name), stats));
+    } else if (w.conclusion === 'success' && stats.learned.indexOf(w.id) < 0) {
+      learn_(w.id, jobs_(w.id), recallJob_(name), stats);
+    }
+    return run;
+  });
+}
+
+function jobs_(runId) {
+  const r = github_('/actions/runs/' + runId + '/jobs?per_page=50');
+  return r.getResponseCode() === 200 ? JSON.parse(r.getContentText()).jobs : [];
+}
+
+function step_(job, name) {
+  return (job.steps || []).filter(st => st.name === name)[0];
+}
+
+function secondsSince_(t) {
+  return t ? Math.max(0, (Date.now() - new Date(t).getTime()) / 1000) : 0;
+}
+
+function secondsBetween_(a, b) {
+  return a && b ? Math.max(0, (new Date(b) - new Date(a)) / 1000) : 0;
+}
+
+/** Which stage a running conversion is at, and roughly how many minutes are left. */
+function progress_(jobs, job, stats) {
+  const parts = jobs.filter(j => j.name.indexOf('חלק') === 0);
+  const join = jobs.filter(j => j.name === 'חיבור והעלאה')[0];
+  if (!parts.length && !join) return {stage: 'בתהליך'};
+  const partSec = job && job.durationMs ? job.durationMs / 1000 / job.parts : 0;
+  const convertSec = partSec ? partSec / stats.speed : 0;
+
+  if (join && join.status !== 'queued') {
+    return {stage: 'מחבר ומעלה לדרייב', left: Math.round(Math.max(0, stats.join - secondsSince_(join.started_at)) / 60)};
+  }
+  const total = (job && job.parts) || parts.length || 0;
+  const done = parts.filter(j => j.status === 'completed').length;
+  const converting = parts.map(j => step_(j, 'Convert')).filter(st => st && st.started_at);
+  if (!converting.length) {
+    const downloading = parts.map(j => step_(j, 'Download')).filter(st => st && st.started_at);
+    const dlLeft = downloading.length ? Math.max(0, stats.download - secondsSince_(downloading[0].started_at)) : stats.download;
+    return {stage: 'מוריד את הסרטון', left: convertSec ? Math.round((dlLeft + convertSec + stats.join) / 60) : undefined};
+  }
+  const elapsed = Math.min.apply(null, converting.map(st => secondsSince_(st.started_at)));
+  const stage = 'ממיר: ' + done + ' מתוך ' + total + ' חלקים מוכנים';
+  if (!convertSec) return {stage: stage};
+  return {stage: stage, left: Math.round((Math.max(0, convertSec - elapsed) + stats.join) / 60)};
+}
+
+/** After a successful conversion, remember how fast it went, so the next estimates are closer. */
+function learn_(runId, jobs, job, stats) {
+  const parts = jobs.filter(j => j.name.indexOf('חלק') === 0 && j.conclusion === 'success');
+  const join = jobs.filter(j => j.name === 'חיבור והעלאה')[0];
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  const mix = (old, val) => val > 0 ? old * 0.5 + val * 0.5 : old;
+  const conv = avg(parts.map(j => step_(j, 'Convert')).filter(Boolean).map(st => secondsBetween_(st.started_at, st.completed_at)));
+  const dl = avg(parts.map(j => step_(j, 'Download')).filter(Boolean).map(st => secondsBetween_(st.started_at, st.completed_at)));
+  if (job && job.durationMs && conv > 0) stats.speed = mix(stats.speed, job.durationMs / 1000 / job.parts / conv);
+  stats.download = mix(stats.download, dl);
+  if (join) stats.join = mix(stats.join, secondsBetween_(join.started_at, join.completed_at));
+  stats.learned = [runId].concat(stats.learned).slice(0, 30);
+  PropertiesService.getScriptProperties().setProperty('STATS', JSON.stringify(stats));
+}
+
+/** Learned speeds. speed = minutes of video one machine converts per minute. */
+function stats_() {
+  const d = {speed: 3, download: 60, join: 60, learned: []};
+  try {
+    return Object.assign(d, JSON.parse(PropertiesService.getScriptProperties().getProperty('STATS') || '{}'));
+  } catch (e) {
+    return d;
+  }
+}
+
+function estimateMinutes_(durationMs, parts) {
+  if (!durationMs) return 0;
+  const st = stats_();
+  return Math.max(1, Math.round((st.download + durationMs / 1000 / parts / st.speed + st.join) / 60));
+}
+
+function rememberJob_(name, durationMs, parts) {
+  const props = PropertiesService.getScriptProperties();
+  let jobs = {};
+  try { jobs = JSON.parse(props.getProperty('JOBS') || '{}'); } catch (e) { jobs = {}; }
+  jobs[name] = {durationMs: durationMs, parts: parts, at: Date.now()};
+  const names = Object.keys(jobs).sort((a, b) => jobs[b].at - jobs[a].at).slice(0, 30);
+  const kept = {};
+  names.forEach(n => { kept[n] = jobs[n]; });
+  props.setProperty('JOBS', JSON.stringify(kept));
+}
+
+function recallJob_(name) {
+  try {
+    return JSON.parse(PropertiesService.getScriptProperties().getProperty('JOBS') || '{}')[name] || null;
+  } catch (e) {
+    return null;
+  }
 }

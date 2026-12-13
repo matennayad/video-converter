@@ -17,7 +17,7 @@ if [ "$FILE_ID" = "selftest" ]; then
   echo "Making a ${SECS}s test video (H.265 10-bit, 1920x804, 5.1 audio)"
   ffmpeg -v error -f lavfi -i "testsrc2=size=1920x804:rate=24" -f lavfi -i "sine=f=440:sample_rate=48000" \
     -filter_complex "[1]pan=5.1|c0=c0|c1=c0|c2=c0|c3=c0|c4=c0|c5=c0[a]" -map 0:v -map "[a]" -t "$SECS" \
-    -c:v libx265 -preset ultrafast -pix_fmt yuv420p10le -x265-params log-level=error -c:a aac "$OUT"
+    -c:v libx265 -preset ultrafast -pix_fmt yuv420p10le -x265-params log-level=error -c:a aac -f mp4 "$OUT"
 else
   START=$(date +%s)
   HTTP=$(curl -sSL --retry 3 -o "$OUT" -w '%{http_code}' -H "Authorization: Bearer $TOKEN" \
