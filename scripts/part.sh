@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Converts one slice of the video (part N of PARTS) to H.264, video only.
-# The video is read straight from Google Drive, and only the stretch this part needs is fetched.
+# The video is read from Google Drive through serve.py, and only the stretch this part needs is fetched.
 # Part 1 also converts the whole audio track, which is joined back at the end.
 set -euo pipefail
 PART=$1 PARTS=$2 OUT=$3
@@ -8,15 +8,16 @@ payload() { jq -r ".client_payload.$1 // \"\"" "$GITHUB_EVENT_PATH"; }
 FILE_ID=$(payload file_id)
 TOKEN=$(payload token)
 [ -n "$TOKEN" ] && echo "::add-mask::$TOKEN"
+# ffmpeg reads the video through a small helper on this machine (serve.py), which fetches from Drive
+# only the byte ranges ffmpeg asks for. (The ready-made ffmpeg cannot look up internet addresses itself.)
 if [ "$FILE_ID" = "selftest" ]; then
-  python3 "$(dirname "$0")/rangeserve.py" input.video 8765 > /dev/null 2>&1 &
-  sleep 1
-  IN="http://127.0.0.1:8765/input.video"
-  NET=()
+  python3 "$(dirname "$0")/serve.py" 8765 input.video > /dev/null 2>&1 &
 else
-  IN="https://www.googleapis.com/drive/v3/files/$FILE_ID?alt=media&supportsAllDrives=true"
-  NET=(-headers "Authorization: Bearer $TOKEN"$'\r\n')
+  python3 "$(dirname "$0")/serve.py" 8765 > /dev/null 2>&1 &
 fi
+for _ in $(seq 50); do curl -s -o /dev/null -r 0-0 http://127.0.0.1:8765/v && break; sleep 0.2; done
+IN="http://127.0.0.1:8765/video"
+NET=()
 NET+=(-reconnect 1 -reconnect_on_network_error 1 -reconnect_delay_max 10)
 mkdir -p "$OUT"
 RES=$(payload resolution); RES=${RES:-480}
