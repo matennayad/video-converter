@@ -31,6 +31,7 @@ function onHomepage(e) {
 }
 
 function onDriveItemsSelected(e) {
+  requireAllPermissions_();
   const items = selectedItems_(e);
   const videos = items.filter(i => isVideoMime_(i.mimeType) || i.mimeType === 'application/vnd.google-apps.shortcut');
   if (!videos.length) {
@@ -68,7 +69,15 @@ function onDriveItemsSelected(e) {
   return card.build();
 }
 
+/** If some permissions were left unticked on Google's consent screen, ask for them again. */
+function requireAllPermissions_() {
+  if (typeof ScriptApp.requireAllScopes === 'function') {
+    ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  }
+}
+
 function onConvert(e) {
+  requireAllPermissions_();
   const ids = selectedItems_(e).map(i => i.id);
   const inputs = (e.commonEventObject && e.commonEventObject.formInputs) || {};
   const res = inputs.res ? inputs.res.stringInputs.value[0] : '480';
