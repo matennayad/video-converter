@@ -1,18 +1,164 @@
-/**
- * ממיר וידאו בענן: בוחרים סרטונים מגוגל דרייב, והם מומרים ל-H.264 קל ב-GitHub Actions.
- *
- * הגדרות (הגדרות הפרויקט ⚙️ > מאפייני סקריפט):
- *   GITHUB_TOKEN  - מפתח הגישה מ-GitHub
- *   GITHUB_REPO   - שם המשתמש/שם המאגר, למשל: myname/video-converter
- */
+/*
+==========================================================================
+🎬 ממיר וידאו: תוסף לגוגל דרייב
+
+ממיר סרטונים כבדים (למשל H.265) לקובץ H.264 קל שכל טלפון מנגן בלי קרטועים.
+ההמרה רצה בענן (GitHub), והקובץ החדש מופיע באותה תיקייה עם הסיומת "_קל.mp4".
+
+התקנה (פעם אחת):
+1️⃣ הגדרות הפרויקט ⚙️ ← מאפייני סקריפט:
+     GITHUB_TOKEN = מפתח הגישה מ-GitHub
+     GITHUB_REPO  = matennayad/video-converter
+2️⃣ לחצו על הכפתור הכחול "לפריסה" ← "בדיקת הפריסות" ← "להתקין" ← "סיום"
+3️⃣ בגוגל דרייב, בסרגל שבצד, יופיע סמל חדש 🎬.
+   מסמנים סרטון, לוחצים על הסמל ← "המר ל-H.264".
+==========================================================================
+*/
 
 const SUFFIX = '_קל.mp4';
 
-function doGet() {
-  return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('ממיר וידאו')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+// ------------------------------------------------------------------ cards
+
+function onHomepage(e) {
+  const card = CardService.newCardBuilder()
+    .setHeader(CardService.newCardHeader().setTitle('🎬 ממיר וידאו'));
+  card.addSection(CardService.newCardSection().addWidget(CardService.newTextParagraph()
+    .setText('סמנו סרטון אחד או יותר בדרייב, כדי להמיר אותם לקובץ קל שמתנגן חלק בטלפון.')));
+  card.addSection(runsSection_());
+  return card.build();
 }
+
+function onDriveItemsSelected(e) {
+  const items = selectedItems_(e);
+  const videos = items.filter(i => isVideoMime_(i.mimeType) || i.mimeType === 'application/vnd.google-apps.shortcut');
+  if (!videos.length) {
+    const card = CardService.newCardBuilder()
+      .setHeader(CardService.newCardHeader().setTitle('🎬 ממיר וידאו'));
+    card.addSection(CardService.newCardSection().addWidget(CardService.newTextParagraph()
+      .setText('הפריטים שסימנתם אינם סרטונים. סמנו קובץ וידאו.')));
+    card.addSection(runsSection_());
+    return card.build();
+  }
+
+  const card = CardService.newCardBuilder().setHeader(CardService.newCardHeader()
+    .setTitle('🎬 ממיר וידאו')
+    .setSubtitle(videos.length === 1 ? 'נבחר סרטון אחד' : 'נבחרו ' + videos.length + ' סרטונים'));
+
+  const s = CardService.newCardSection();
+  videos.slice(0, 8).forEach(v => s.addWidget(CardService.newDecoratedText().setText(v.title).setWrapText(true)));
+  if (videos.length > 8) s.addWidget(CardService.newTextParagraph().setText('ועוד ' + (videos.length - 8) + '...'));
+
+  s.addWidget(CardService.newSelectionInput()
+    .setType(CardService.SelectionInputType.DROPDOWN)
+    .setTitle('רזולוציה')
+    .setFieldName('res')
+    .addItem('480p (מומלץ לטלפון)', '480', true)
+    .addItem('720p', '720', false)
+    .addItem('מקורית', '0', false));
+
+  s.addWidget(CardService.newTextButton()
+    .setText('▶️ המר ל-H.264')
+    .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+    .setBackgroundColor('#216ec8')
+    .setOnClickAction(CardService.newAction().setFunctionName('onConvert')));
+  card.addSection(s);
+  card.addSection(runsSection_());
+  return card.build();
+}
+
+function onConvert(e) {
+  const ids = selectedItems_(e).map(i => i.id);
+  const inputs = (e.commonEventObject && e.commonEventObject.formInputs) || {};
+  const res = inputs.res ? inputs.res.stringInputs.value[0] : '480';
+
+  let result;
+  try {
+    result = convertVideos(ids, res);
+  } catch (err) {
+    return notify_('❌ ' + err.message);
+  }
+
+  const card = CardService.newCardBuilder()
+    .setHeader(CardService.newCardHeader().setTitle(result.started.length ? '✅ נשלח להמרה' : '❌ לא נשלח'));
+  const s = CardService.newCardSection();
+  if (result.started.length) {
+    s.addWidget(CardService.newTextParagraph().setText('<b>נשלחו להמרה:</b><br>' + result.started.map(esc_).join('<br>')));
+    s.addWidget(CardService.newTextParagraph().setText(
+      'בעוד בערך 20-40 דקות יופיע באותה תיקייה קובץ חדש עם הסיומת <b>' + SUFFIX + '</b>.<br>אפשר לסגור את החלון.'));
+  }
+  if (result.skipped.length) {
+    s.addWidget(CardService.newTextParagraph().setText('<b>דולגו (לא סרטון):</b><br>' + result.skipped.map(esc_).join('<br>')));
+  }
+  s.addWidget(CardService.newTextButton().setText('🔄 חזרה')
+    .setOnClickAction(CardService.newAction().setFunctionName('popToRoot')));
+  card.addSection(s);
+  card.addSection(runsSection_());
+
+  return CardService.newActionResponseBuilder()
+    .setNavigation(CardService.newNavigation().pushCard(card.build()))
+    .setNotification(CardService.newNotification().setText(result.started.length ? 'נשלח להמרה' : 'לא נשלח דבר'))
+    .build();
+}
+
+function onRefresh(e) {
+  const card = selectedItems_(e).length ? onDriveItemsSelected(e) : onHomepage(e);
+  return CardService.newActionResponseBuilder()
+    .setNavigation(CardService.newNavigation().updateCard(card))
+    .build();
+}
+
+function popToRoot() {
+  return CardService.newActionResponseBuilder()
+    .setNavigation(CardService.newNavigation().popToRoot())
+    .build();
+}
+
+function runsSection_() {
+  const s = CardService.newCardSection().setHeader('המרות אחרונות');
+  try {
+    const runs = recentRuns().slice(0, 8);
+    if (!runs.length) s.addWidget(CardService.newTextParagraph().setText('עדיין אין המרות.'));
+    runs.forEach(r => {
+      let state;
+      if (r.status !== 'completed') state = '⏳ בתהליך (' + minutes_(r.started, new Date()) + ' דק׳)';
+      else if (r.conclusion === 'success') state = '✅ הסתיים (' + minutes_(r.started, r.updated) + ' דק׳)';
+      else if (r.conclusion === 'cancelled') state = 'בוטל';
+      else state = '❌ נכשל (לחצו לפרטים)';
+      const w = CardService.newDecoratedText().setTopLabel(state).setText(esc_(r.title.replace(/^המרה: /, ''))).setWrapText(true);
+      if (r.status === 'completed' && r.conclusion !== 'success') w.setOpenLink(CardService.newOpenLink().setUrl(r.url));
+      s.addWidget(w);
+    });
+  } catch (err) {
+    s.addWidget(CardService.newTextParagraph().setText('❌ ' + esc_(err.message)));
+  }
+  s.addWidget(CardService.newTextButton().setText('רענן')
+    .setOnClickAction(CardService.newAction().setFunctionName('onRefresh')));
+  return s;
+}
+
+function notify_(text) {
+  return CardService.newActionResponseBuilder()
+    .setNotification(CardService.newNotification().setText(text))
+    .build();
+}
+
+function selectedItems_(e) {
+  return (e && e.drive && e.drive.selectedItems) || [];
+}
+
+function isVideoMime_(mime) {
+  return !!mime && mime.indexOf('video/') === 0;
+}
+
+function minutes_(from, to) {
+  return Math.max(0, Math.round((new Date(to) - new Date(from)) / 60000));
+}
+
+function esc_(s) {
+  return String(s).replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
+}
+
+// ------------------------------------------------------------------ work
 
 function settings_() {
   const p = PropertiesService.getScriptProperties();
@@ -36,36 +182,29 @@ function github_(path, options) {
   return UrlFetchApp.fetch('https://api.github.com/repos/' + s.repo + path, options);
 }
 
-/** הסרטונים בדרייב, מהחדש לישן. סרטונים שכבר הומרו מסומנים. */
-function listVideos() {
-  const all = [];
-  const it = DriveApp.searchFiles('mimeType contains "video/" and trashed = false');
-  while (it.hasNext() && all.length < 500) {
-    const f = it.next();
-    all.push({id: f.getId(), name: f.getName(), size: f.getSize(), date: f.getLastUpdated().getTime()});
+/** קיצור דרך מוביל לקובץ האמיתי */
+function realFile_(id) {
+  const f = DriveApp.getFileById(id);
+  if (f.getMimeType() === 'application/vnd.google-apps.shortcut' && f.getTargetId()) {
+    return DriveApp.getFileById(f.getTargetId());
   }
-  const converted = {};
-  all.forEach(v => { if (v.name.endsWith(SUFFIX)) converted[v.name] = true; });
-  const list = all.filter(v => !v.name.endsWith(SUFFIX));
-  list.forEach(v => { v.done = !!converted[baseName_(v.name) + SUFFIX]; });
-  list.sort((a, b) => b.date - a.date);
-  return list.slice(0, 150);
+  return f;
 }
 
-function baseName_(name) {
-  return name.replace(/\.[^.]+$/, '');
-}
-
-/** שולח כל סרטון מסומן להמרה. resolution: 480 / 720 / 0 (מקורית). */
+/** שולח כל סרטון להמרה. resolution: 480 / 720 / 0 (מקורית). */
 function convertVideos(ids, resolution) {
   settings_(); // check the settings before doing anything
   const driveToken = ScriptApp.getOAuthToken(); // valid ~1 hour: enough for the cloud to download the file
-  const started = [];
+  const started = [], skipped = [];
   ids.forEach(id => {
-    const f = DriveApp.getFileById(id);
+    const f = realFile_(id);
+    if (!isVideoMime_(f.getMimeType())) {
+      skipped.push(f.getName());
+      return;
+    }
     const parents = f.getParents();
     const folderId = parents.hasNext() ? parents.next().getId() : DriveApp.getRootFolder().getId();
-    const outName = baseName_(f.getName()) + SUFFIX;
+    const outName = f.getName().replace(/\.[^.]+$/, '') + SUFFIX;
 
     // An upload link for the new file only, in the same folder. It works without the token later on,
     // so the upload succeeds even if the conversion takes more than an hour.
@@ -89,7 +228,7 @@ function convertVideos(ids, resolution) {
       payload: JSON.stringify({
         event_type: 'convert',
         client_payload: {
-          file_id: id,
+          file_id: f.getId(),
           name: f.getName(),
           token: driveToken,
           upload_url: uploadUrl,
@@ -102,7 +241,7 @@ function convertVideos(ids, resolution) {
     }
     started.push(f.getName());
   });
-  return started;
+  return {started: started, skipped: skipped};
 }
 
 /** ההמרות האחרונות והמצב שלהן. */

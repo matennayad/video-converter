@@ -1,0 +1,34 @@
+{
+  "timeZone": "Asia/Jerusalem",
+  "exceptionLogging": "STACKDRIVER",
+  "runtimeVersion": "V8",
+  "oauthScopes": [
+    "https://www.googleapis.com/auth/drive",
+    "https://www.googleapis.com/auth/drive.addons.metadata.readonly",
+    "https://www.googleapis.com/auth/script.external_request"
+  ],
+  "urlFetchWhitelist": [
+    "https://api.github.com/",
+    "https://www.googleapis.com/"
+  ],
+  "addOns": {
+    "common": {
+      "name": "ממיר וידאו",
+      "logoUrl": "https://www.gstatic.com/images/icons/material/system/1x/movie_black_48dp.png",
+      "layoutProperties": {
+        "primaryColor": "#216ec8"
+      },
+      "homepageTrigger": {
+        "runFunction": "onHomepage"
+      },
+      "openLinkUrlPrefixes": [
+        "https://github.com/"
+      ]
+    },
+    "drive": {
+      "onItemsSelectedTrigger": {
+        "runFunction": "onDriveItemsSelected"
+      }
+    }
+  }
+}
