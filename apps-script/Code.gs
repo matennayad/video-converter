@@ -69,10 +69,27 @@ function onDriveItemsSelected(e) {
   return card.build();
 }
 
-/** If some permissions were left unticked on Google's consent screen, ask for them again. */
+const REQUIRED_SCOPES = [
+  'https://www.googleapis.com/auth/drive',
+  'https://www.googleapis.com/auth/script.external_request'
+];
+
+/**
+ * If some permissions were left unticked on Google's consent screen, show the
+ * "authorize" card so the user can grant them, instead of failing later.
+ */
 function requireAllPermissions_() {
-  if (typeof ScriptApp.requireAllScopes === 'function') {
-    ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  const info = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL);
+  let missing = info.getAuthorizationStatus() === ScriptApp.AuthorizationStatus.REQUIRED;
+  if (!missing && typeof info.getAuthorizedScopes === 'function') {
+    const granted = info.getAuthorizedScopes() || [];
+    missing = REQUIRED_SCOPES.some(sc => granted.indexOf(sc) < 0);
+  }
+  if (missing) {
+    CardService.newAuthorizationException()
+      .setAuthorizationUrl(info.getAuthorizationUrl())
+      .setResourceDisplayName('ממיר וידאו')
+      .throwException();
   }
 }
 
