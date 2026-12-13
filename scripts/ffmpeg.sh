@@ -5,7 +5,7 @@ set -euo pipefail
 BIN="$HOME/ffbin"
 if [ ! -x "$BIN/ffmpeg" ]; then
   mkdir -p "$BIN"
-  if ! curl -sSfL --retry 3 --max-time 120 https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz \
+  if ! curl -sSfL --retry 1 --max-time 60 --speed-limit 1000000 --speed-time 15 https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz \
        | tar -xJ -C "$BIN" --strip-components=1 --wildcards '*/ffmpeg' '*/ffprobe'; then
     echo "::warning::Ready-made ffmpeg not available; installing the system one (slower)"
     rm -rf "$BIN"
