@@ -1,5 +1,12 @@
 # Converts one video from Google Drive to a light H.264 MP4 and uploads it back to Drive.
-# Started by the Apps Script page (repository_dispatch "convert"); one run per video.
+# Started by the Drive add-on (repository_dispatch "convert").
+#
+# The video is split into parts that are converted at the same time on separate machines
+# ("part" jobs), then joined and uploaded ("join" job). The parts travel between jobs
+# in this run's temporary cache, which is deleted at the end.
+#
+# The Drive token and upload link are read from the request inside the scripts,
+# so they never appear in the log.
 name: Convert video
 run-name: "המרה: ${{ github.event.client_payload.name }}"
 
@@ -7,50 +14,146 @@ on:
   repository_dispatch:
     types: [convert]
 
+permissions:
+  actions: write   # to delete this run's temporary cache when done
+  contents: read
+
+env:
+  CACHE_PREFIX: convert-${{ github.run_id }}-${{ github.run_attempt }}
+  # how many parts (1-12); the add-on picks it from the video's length
+  PARTS: ${{ github.event.client_payload.parts_count || 8 }}
+
 jobs:
-  convert:
+  part:
+    name: "חלק ${{ matrix.part }}"
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
-    env:
-      FILE_ID: ${{ github.event.client_payload.file_id }}
-      DRIVE_TOKEN: ${{ github.event.client_payload.token }}
-      UPLOAD_URL: ${{ github.event.client_payload.upload_url }}
-      RES: ${{ github.event.client_payload.resolution }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: true
+      matrix:
+        part: ${{ fromJSON(github.event.client_payload.parts || '[1,2,3,4,5,6,7,8]') }}
     steps:
-      - name: Hide temporary access links from the log
+      - uses: actions/checkout@v4
+      - name: Download
+        run: scripts/fetch.sh input.video
+      - name: Convert
+        run: scripts/part.sh input.video ${{ matrix.part }} ${{ strategy.job-total }} out
+      - name: Save part
+        uses: actions/cache/save@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-${{ matrix.part }}
+
+  join:
+    name: "חיבור והעלאה"
+    needs: part
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        if: needs.part.result == 'success'
+      - name: Install ffmpeg (in the background)
+        if: needs.part.result == 'success'
+        run: (sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg > /tmp/apt.log 2>&1; touch /tmp/apt.done) &
+      - name: Restore part 1
+        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 1
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-1
+          fail-on-cache-miss: true
+      - name: Restore part 2
+        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 2
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-2
+          fail-on-cache-miss: true
+      - name: Restore part 3
+        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 3
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-3
+          fail-on-cache-miss: true
+      - name: Restore part 4
+        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 4
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-4
+          fail-on-cache-miss: true
+      - name: Restore part 5
+        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 5
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-5
+          fail-on-cache-miss: true
+      - name: Restore part 6
+        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 6
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-6
+          fail-on-cache-miss: true
+      - name: Restore part 7
+        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 7
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-7
+          fail-on-cache-miss: true
+      - name: Restore part 8
+        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 8
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-8
+          fail-on-cache-miss: true
+      - name: Restore part 9
+        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 9
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-9
+          fail-on-cache-miss: true
+      - name: Restore part 10
+        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 10
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-10
+          fail-on-cache-miss: true
+      - name: Restore part 11
+        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 11
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-11
+          fail-on-cache-miss: true
+      - name: Restore part 12
+        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 12
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-12
+          fail-on-cache-miss: true
+      - name: Join
+        if: needs.part.result == 'success'
         run: |
-          echo "::add-mask::$DRIVE_TOKEN"
-          echo "::add-mask::$UPLOAD_URL"
-
-      - name: Download from Google Drive
-        # The Drive access token is only valid for about an hour, so download first
-        run: |
-          curl -fsSL --retry 3 -H "Authorization: Bearer $DRIVE_TOKEN" -o input.video \
-            "https://www.googleapis.com/drive/v3/files/$FILE_ID?alt=media&supportsAllDrives=true"
-          ls -lh input.video
-
-      - name: Install ffmpeg
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
-
-      - name: Convert to H.264
-        run: |
-          [[ "$RES" =~ ^[0-9]+$ ]] || RES=480
-          if [ "$RES" = "0" ]; then
-            VF="format=yuv420p"
-          else
-            # shrink so the short side is $RES (never enlarge), keeping even sizes
-            VF="scale=w='if(gte(iw,ih),-2,2*trunc(min($RES,iw)/2))':h='if(gte(iw,ih),2*trunc(min($RES,ih)/2),-2)',format=yuv420p"
-          fi
-          ffmpeg -hide_banner -nostdin -loglevel error -stats -stats_period 30 \
-            -i input.video -map 0:v:0 -map '0:a:0?' -sn -dn \
-            -vf "$VF" -fpsmax 30 \
-            -c:v libx264 -preset veryfast -crf 23 -profile:v high -level 4.0 \
-            -c:a aac -ac 2 -b:a 128k \
-            -movflags +faststart output.mp4
-          ls -lh output.mp4
-
+          timeout 300 bash -c 'until [ -f /tmp/apt.done ]; do sleep 1; done'
+          scripts/join.sh out "$PARTS" output.mp4
       - name: Upload to Google Drive
+        if: needs.part.result == 'success'
+        run: scripts/upload.sh output.mp4
+      - name: Delete temporary cache
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsS --retry 3 -X PUT -H "Content-Type: video/mp4" \
-            --upload-file output.mp4 "$UPLOAD_URL" > /dev/null
-          echo "Uploaded."
+          for i in $(seq 1 12); do
+            gh cache delete "$CACHE_PREFIX-part-$i" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || true
+          done
+          echo "Temporary cache deleted."
