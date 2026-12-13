@@ -1,0 +1,56 @@
+# Converts one video from Google Drive to a light H.264 MP4 and uploads it back to Drive.
+# Started by the Apps Script page (repository_dispatch "convert"); one run per video.
+name: Convert video
+run-name: "המרה: ${{ github.event.client_payload.name }}"
+
+on:
+  repository_dispatch:
+    types: [convert]
+
+jobs:
+  convert:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      FILE_ID: ${{ github.event.client_payload.file_id }}
+      DRIVE_TOKEN: ${{ github.event.client_payload.token }}
+      UPLOAD_URL: ${{ github.event.client_payload.upload_url }}
+      RES: ${{ github.event.client_payload.resolution }}
+    steps:
+      - name: Hide temporary access links from the log
+        run: |
+          echo "::add-mask::$DRIVE_TOKEN"
+          echo "::add-mask::$UPLOAD_URL"
+
+      - name: Download from Google Drive
+        # The Drive access token is only valid for about an hour, so download first
+        run: |
+          curl -fsSL --retry 3 -H "Authorization: Bearer $DRIVE_TOKEN" -o input.video \
+            "https://www.googleapis.com/drive/v3/files/$FILE_ID?alt=media&supportsAllDrives=true"
+          ls -lh input.video
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+
+      - name: Convert to H.264
+        run: |
+          [[ "$RES" =~ ^[0-9]+$ ]] || RES=480
+          if [ "$RES" = "0" ]; then
+            VF="format=yuv420p"
+          else
+            # shrink so the short side is $RES (never enlarge), keeping even sizes
+            VF="scale=w='if(gte(iw,ih),-2,2*trunc(min($RES,iw)/2))':h='if(gte(iw,ih),2*trunc(min($RES,ih)/2),-2)',format=yuv420p"
+          fi
+          ffmpeg -hide_banner -nostdin -loglevel error -stats -stats_period 30 \
+            -i input.video -map 0:v:0 -map '0:a:0?' -sn -dn \
+            -vf "$VF" -fpsmax 30 \
+            -c:v libx264 -preset veryfast -crf 23 -profile:v high -level 4.0 \
+            -c:a aac -ac 2 -b:a 128k \
+            -movflags +faststart output.mp4
+          ls -lh output.mp4
+
+      - name: Upload to Google Drive
+        run: |
+          curl -fsS --retry 3 -X PUT -H "Content-Type: video/mp4" \
+            --upload-file output.mp4 "$UPLOAD_URL" > /dev/null
+          echo "Uploaded."
