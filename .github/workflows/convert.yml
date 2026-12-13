@@ -1,9 +1,10 @@
 # Converts one video from Google Drive to a light H.264 MP4 and uploads it back to Drive.
 # Started by the Drive add-on (repository_dispatch "convert").
 #
-# The video is split into parts that are converted at the same time on separate machines
-# ("part" jobs), then joined and uploaded ("join" job). The parts travel between jobs
-# in this run's temporary cache, which is deleted at the end.
+# The picture is split into parts that are converted at the same time on separate machines
+# ("part" jobs) while one more machine converts the sound ("audio" job); then everything is
+# joined and uploaded ("join" job). The pieces travel between jobs in this run's temporary
+# cache, which is deleted at the end.
 #
 # The Drive token and upload link are read from the request inside the scripts,
 # so they never appear in the log.
@@ -20,7 +21,7 @@ permissions:
 
 env:
   CACHE_PREFIX: convert-${{ github.run_id }}-${{ github.run_attempt }}
-  # how many parts (1-12); the add-on picks it from the video's length
+  # how many picture parts (1-19); the add-on picks it from the video's length
   PARTS: ${{ github.event.client_payload.parts_count || 8 }}
 
 jobs:
@@ -49,120 +50,204 @@ jobs:
           path: out
           key: ${{ env.CACHE_PREFIX }}-part-${{ matrix.part }}
 
+  audio:
+    name: "קול"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ready-made ffmpeg from the cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/ffbin
+          key: ffmpeg-static-v1
+      - name: Download
+        run: scripts/prepare.sh
+      - name: Convert
+        run: scripts/audio.sh out
+      - name: Save sound
+        uses: actions/cache/save@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-audio
+
   join:
     name: "חיבור והעלאה"
-    needs: part
+    needs: [part, audio]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      OK: ${{ needs.part.result == 'success' && needs.audio.result == 'success' }}
     steps:
       - uses: actions/checkout@v4
-        if: needs.part.result == 'success'
+        if: env.OK == 'true'
       - name: Ready-made ffmpeg from the cache
-        if: needs.part.result == 'success'
+        if: env.OK == 'true'
         uses: actions/cache/restore@v4
         with:
           path: ~/ffbin
           key: ffmpeg-static-v1
       - name: Get ffmpeg
-        if: needs.part.result == 'success'
+        if: env.OK == 'true'
         run: scripts/ffmpeg.sh
+      - name: Restore sound
+        if: env.OK == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-audio
+          fail-on-cache-miss: true
       - name: Restore part 1
-        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 1
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 1
         uses: actions/cache/restore@v4
         with:
           path: out
           key: ${{ env.CACHE_PREFIX }}-part-1
           fail-on-cache-miss: true
       - name: Restore part 2
-        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 2
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 2
         uses: actions/cache/restore@v4
         with:
           path: out
           key: ${{ env.CACHE_PREFIX }}-part-2
           fail-on-cache-miss: true
       - name: Restore part 3
-        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 3
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 3
         uses: actions/cache/restore@v4
         with:
           path: out
           key: ${{ env.CACHE_PREFIX }}-part-3
           fail-on-cache-miss: true
       - name: Restore part 4
-        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 4
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 4
         uses: actions/cache/restore@v4
         with:
           path: out
           key: ${{ env.CACHE_PREFIX }}-part-4
           fail-on-cache-miss: true
       - name: Restore part 5
-        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 5
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 5
         uses: actions/cache/restore@v4
         with:
           path: out
           key: ${{ env.CACHE_PREFIX }}-part-5
           fail-on-cache-miss: true
       - name: Restore part 6
-        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 6
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 6
         uses: actions/cache/restore@v4
         with:
           path: out
           key: ${{ env.CACHE_PREFIX }}-part-6
           fail-on-cache-miss: true
       - name: Restore part 7
-        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 7
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 7
         uses: actions/cache/restore@v4
         with:
           path: out
           key: ${{ env.CACHE_PREFIX }}-part-7
           fail-on-cache-miss: true
       - name: Restore part 8
-        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 8
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 8
         uses: actions/cache/restore@v4
         with:
           path: out
           key: ${{ env.CACHE_PREFIX }}-part-8
           fail-on-cache-miss: true
       - name: Restore part 9
-        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 9
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 9
         uses: actions/cache/restore@v4
         with:
           path: out
           key: ${{ env.CACHE_PREFIX }}-part-9
           fail-on-cache-miss: true
       - name: Restore part 10
-        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 10
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 10
         uses: actions/cache/restore@v4
         with:
           path: out
           key: ${{ env.CACHE_PREFIX }}-part-10
           fail-on-cache-miss: true
       - name: Restore part 11
-        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 11
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 11
         uses: actions/cache/restore@v4
         with:
           path: out
           key: ${{ env.CACHE_PREFIX }}-part-11
           fail-on-cache-miss: true
       - name: Restore part 12
-        if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 12
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 12
         uses: actions/cache/restore@v4
         with:
           path: out
           key: ${{ env.CACHE_PREFIX }}-part-12
           fail-on-cache-miss: true
+      - name: Restore part 13
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 13
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-13
+          fail-on-cache-miss: true
+      - name: Restore part 14
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 14
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-14
+          fail-on-cache-miss: true
+      - name: Restore part 15
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 15
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-15
+          fail-on-cache-miss: true
+      - name: Restore part 16
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 16
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-16
+          fail-on-cache-miss: true
+      - name: Restore part 17
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 17
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-17
+          fail-on-cache-miss: true
+      - name: Restore part 18
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 18
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-18
+          fail-on-cache-miss: true
+      - name: Restore part 19
+        if: env.OK == 'true' && fromJSON(env.PARTS) >= 19
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: ${{ env.CACHE_PREFIX }}-part-19
+          fail-on-cache-miss: true
       - name: Join
-        if: needs.part.result == 'success'
+        if: env.OK == 'true'
         run: scripts/join.sh out "$PARTS" output.mp4
       - name: Upload to Google Drive
-        if: needs.part.result == 'success'
+        if: env.OK == 'true'
         run: scripts/upload.sh output.mp4
       - name: Delete temporary cache
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for i in $(seq 1 12); do
-            gh cache delete "$CACHE_PREFIX-part-$i" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || true
+          for k in audio $(seq 1 19); do
+            gh cache delete "$CACHE_PREFIX-$( [ "$k" = audio ] && echo audio || echo "part-$k" )" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || true
           done
           echo "Temporary cache deleted."
+      - name: Stop if something failed
+        if: env.OK != 'true'
+        run: |
+          echo "::error::A part of the conversion failed; see the jobs marked with a red X."
+          exit 1

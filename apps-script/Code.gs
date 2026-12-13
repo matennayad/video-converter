@@ -18,7 +18,7 @@
 
 const SUFFIX = '_קל.mp4';
 const SHARED_OUTPUT_FOLDER = 'סרטונים מומרים'; // for videos that someone else shared with you
-const MAX_PARTS = 12; // the most machines one video is split across (the workflow supports up to 12)
+const MAX_PARTS = 19; // the most machines one video's picture is split across (one more converts the sound; GitHub runs 20 at a time)
 
 // ------------------------------------------------------------------ cards
 
@@ -287,11 +287,11 @@ function fileInfo_(fileId, driveToken) {
   return info;
 }
 
-/** How many machines to use: about one per 8 minutes of video, up to 12. */
+/** How many machines to use: about one per 5 minutes of video, up to MAX_PARTS. */
 function partsFor_(info) {
   let minutes = info.durationMs / 60000;
   if (!minutes && info.size > 0) minutes = info.size / (40 * 1024 * 1024); // ~40 MB per minute, a rough guess
-  return Math.max(1, Math.min(MAX_PARTS, Math.ceil((minutes || 60) / 8)));
+  return Math.max(1, Math.min(MAX_PARTS, Math.ceil((minutes || 60) / 5)));
 }
 
 /** שולח כל סרטון להמרה. resolution: 480 / 720 / 0 (מקורית). */
@@ -447,7 +447,7 @@ function learn_(runId, jobs, job, stats) {
 
 /** Learned speeds. speed = minutes of video one machine converts per minute. */
 function stats_() {
-  const d = {speed: 3, download: 60, join: 60, learned: []};
+  const d = {speed: 3.6, download: 15, join: 45, learned: []};
   try {
     return Object.assign(d, JSON.parse(PropertiesService.getScriptProperties().getProperty('STATS') || '{}'));
   } catch (e) {

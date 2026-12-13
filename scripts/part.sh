@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Converts one slice of the video (part N of PARTS) to H.264, video only.
 # The video is read from Google Drive through serve.py, and only the stretch this part needs is fetched.
-# Part 1 also converts the whole audio track, which is joined back at the end.
+# The sound is converted separately (audio.sh) and joined back at the end.
 set -euo pipefail
 PART=$1 PARTS=$2 OUT=$3
 payload() { jq -r ".client_payload.$1 // \"\"" "$GITHUB_EVENT_PATH"; }
@@ -55,16 +55,9 @@ SEEK=(); [ "$PART" -gt 1 ] && SEEK=(-ss "$START")
 LIMIT=(); [ "$PART" -lt "$PARTS" ] && LIMIT=(-t "$(python3 -c "print(f'{$END - $START:.6f}')")")
 echo "Part $PART of $PARTS: ${START}s to ${END}s (video is ${DUR}s at ${FPS} fps)"
 
-APID=""
-if [ "$PART" = "1" ] && [ -n "$(ffprobe -v error "${NET[@]}" -select_streams a:0 -show_entries stream=index -of csv=p=0 "$IN")" ]; then
-  ffmpeg -nostdin -v error "${NET[@]}" -i "$IN" -map 0:a:0 -vn -sn -dn -c:a aac -ac 2 -b:a 128k "$OUT/audio.m4a" &
-  APID=$!
-fi
-
 ffmpeg -hide_banner -nostdin -loglevel error -stats -stats_period 20 \
   "${SEEK[@]}" "${NET[@]}" -i "$IN" "${LIMIT[@]}" -map 0:v:0 -an -sn -dn \
   -vf "$VF" -fpsmax 30 \
   -c:v libx264 -preset veryfast -crf 23 -profile:v high -level 4.0 \
   "$OUT/part_$PART.mp4"
-[ -n "$APID" ] && wait "$APID"
 ls -l "$OUT"
