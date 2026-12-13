@@ -515,7 +515,7 @@ function pollRequests() {
         result.problems.forEach(notice_);
         result.skipped.forEach(n => notice_(n + ': זה לא סרטון'));
       } catch (err) {
-        notice_(/No item|not found|Access denied|אין לך הרשאה/i.test(err.message)
+        notice_(/No item|not found|Invalid file|Access denied|אין לך הרשאה/i.test(err.message)
           ? 'לא הצלחתי לפתוח את הקובץ מהקישור. בדקו שהקישור נכון ושיש לכם גישה לקובץ.'
           : 'ההמרה לא התחילה: ' + err.message);
       }
