@@ -153,6 +153,11 @@ function runsSection_() {
     const runs = recentRuns().slice(0, 8);
     if (!runs.length) s.addWidget(CardService.newTextParagraph().setText('עדיין אין המרות.'));
     runs.forEach(r => {
+      if (r.title.indexOf('שגיאה: ') === 0) {
+        s.addWidget(CardService.newDecoratedText().setTopLabel('❌ לא הומר')
+          .setText(esc_(r.title.replace(/^שגיאה: /, ''))).setWrapText(true));
+        return;
+      }
       let state;
       if (r.status !== 'completed') {
         state = '⏳ ' + (r.stage || 'בתהליך') + (r.left !== undefined ? ' · נותרו כ-' + Math.max(1, r.left) + ' דק׳' : '');
@@ -369,7 +374,7 @@ function recentRuns() {
     throw new Error('לא הצלחתי לקרוא את המצב מ-GitHub (' + r.getResponseCode() + ')');
   }
   const stats = stats_();
-  return JSON.parse(r.getContentText()).workflow_runs.map(w => {
+  return JSON.parse(r.getContentText()).workflow_runs.filter(w => w.display_title.indexOf('בקשה ') !== 0).map(w => {
     const run = {
       title: w.display_title,
       status: w.status,
@@ -381,7 +386,7 @@ function recentRuns() {
     const name = w.display_title.replace(/^המרה: /, '');
     if (w.status !== 'completed') {
       Object.assign(run, progress_(jobs_(w.id), recallJob_(name), stats));
-    } else if (w.conclusion === 'success' && stats.learned.indexOf(w.id) < 0) {
+    } else if (w.conclusion === 'success' && w.display_title.indexOf('המרה: ') === 0 && stats.learned.indexOf(w.id) < 0) {
       learn_(w.id, jobs_(w.id), recallJob_(name), stats);
     }
     return run;
@@ -478,4 +483,52 @@ function recallJob_(name) {
   } catch (e) {
     return null;
   }
+}
+
+// ---------- בקשות מהטלפון ----------
+
+/**
+ * Picks up conversion requests from the phone page and starts them, as if chosen in Drive.
+ * Runs every minute from a time trigger (set up once in the editor: ⏰ טריגרים).
+ * The phone page cannot reach Google Drive itself; it leaves a "בקשה <file id> <resolution>"
+ * run on GitHub, and this function, which can reach Drive, does the rest.
+ */
+function pollRequests() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return;
+  try {
+    const r = github_('/actions/workflows/request.yml/runs?per_page=20');
+    if (r.getResponseCode() !== 200) return;
+    const props = PropertiesService.getScriptProperties();
+    let handled = [];
+    try { handled = JSON.parse(props.getProperty('HANDLED') || '[]'); } catch (e) { handled = []; }
+    const fresh = JSON.parse(r.getContentText()).workflow_runs.filter(w =>
+      handled.indexOf(w.id) < 0 && Date.now() - new Date(w.created_at).getTime() < 6 * 3600 * 1000);
+    if (!fresh.length) return;
+    fresh.forEach(w => handled.unshift(w.id));
+    props.setProperty('HANDLED', JSON.stringify(handled.slice(0, 200)));
+    fresh.reverse().forEach(w => {
+      const m = w.display_title.match(/^בקשה (\S+) (\d+)$/);
+      if (!m) return;
+      try {
+        const result = convertVideos([m[1]], m[2]);
+        result.problems.forEach(notice_);
+        result.skipped.forEach(n => notice_(n + ': זה לא סרטון'));
+      } catch (err) {
+        notice_(/No item|not found|Access denied|אין לך הרשאה/i.test(err.message)
+          ? 'לא הצלחתי לפתוח את הקובץ מהקישור. בדקו שהקישור נכון ושיש לכם גישה לקובץ.'
+          : 'ההמרה לא התחילה: ' + err.message);
+      }
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function notice_(message) {
+  github_('/dispatches', {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify({event_type: 'notice', client_payload: {message: String(message).slice(0, 200)}})
+  });
 }

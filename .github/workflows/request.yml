@@ -1,0 +1,15 @@
+# A conversion request from the phone page (matennayad.github.io/pb-direct/convert/).
+# Nothing runs here: the run itself is the request. Its title carries the Drive file and the
+# resolution; the Apps Script project (pollRequests, every minute) picks it up and starts the
+# conversion, because only it can reach Google Drive. A job that never runs costs no minutes.
+name: Conversion request
+run-name: "בקשה ${{ github.event.client_payload.file_id }} ${{ github.event.client_payload.resolution }}"
+on:
+  repository_dispatch:
+    types: [request]
+jobs:
+  noop:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - run: true

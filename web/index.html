@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com; connect-src https://www.googleapis.com https://api.github.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src https://api.github.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1a73e8">
 <title>ממיר וידאו</title>
@@ -10,7 +10,6 @@
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
-<script src="https://accounts.google.com/gsi/client" async></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -22,10 +21,7 @@
 <main>
   <section id="setup" class="card" hidden>
     <h2>הגדרה ראשונה</h2>
-    <p class="muted">שני הפרטים נשמרים רק בטלפון הזה.</p>
-    <label>מזהה ההתחברות של גוגל (Client ID)
-      <input id="clientId" type="text" dir="ltr" autocomplete="off" placeholder="....apps.googleusercontent.com">
-    </label>
+    <p class="muted">הדביקו את המפתח של GitHub. הוא נשמר רק בטלפון הזה.</p>
     <label>המפתח של GitHub
       <input id="ghToken" type="password" dir="ltr" autocomplete="off" placeholder="github_pat_...">
     </label>
@@ -33,27 +29,20 @@
     <p id="setupMsg" class="msg" role="status"></p>
   </section>
 
-  <section id="login" class="card" hidden>
-    <p>כדי לראות את הסרטונים בדרייב ולשמור בו את הקובץ המומר, צריך להתחבר עם חשבון הגוגל.</p>
-    <button id="loginBtn" class="primary">התחברות עם Google</button>
-  </section>
-
   <section id="pick" class="card" hidden>
-    <h2>בחירת סרטון</h2>
+    <h2>סרטון להמרה</h2>
+    <p class="muted">באפליקציית הדרייב: ⋮ ליד הסרטון ← "העתקת הקישור", ואז הדביקו כאן.</p>
     <div class="row">
-      <input id="search" type="search" placeholder="חיפוש לפי שם, או הדבקת קישור מהדרייב">
-      <button id="searchBtn">חפש</button>
+      <input id="link" type="url" dir="ltr" placeholder="https://drive.google.com/file/d/...">
+      <button id="pasteBtn">הדבק</button>
     </div>
-    <ul id="files" class="files"></ul>
-    <div class="row">
-      <label class="grow">רזולוציה
-        <select id="res">
-          <option value="480" selected>480p (מומלץ לטלפון)</option>
-          <option value="720">720p</option>
-          <option value="0">מקורית</option>
-        </select>
-      </label>
-    </div>
+    <label>רזולוציה
+      <select id="res">
+        <option value="480" selected>480p (מומלץ לטלפון)</option>
+        <option value="720">720p</option>
+        <option value="0">מקורית</option>
+      </select>
+    </label>
     <button id="convertBtn" class="primary" disabled>▶️ המר ל-H.264</button>
     <p id="convertMsg" class="msg" role="status"></p>
   </section>
