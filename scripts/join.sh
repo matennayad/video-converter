@@ -9,10 +9,10 @@ for i in $(seq 1 "$PARTS"); do
 done
 if [ -f "$DIR/audio.m4a" ]; then
   ffmpeg -hide_banner -nostdin -v error -f concat -safe 0 -i "$DIR/list.txt" -i "$DIR/audio.m4a" \
-    -map 0:v -map 1:a -c copy -movflags +faststart "$RESULT"
+    -map 0:v -map 1:a -c copy "$RESULT"
 else
   ffmpeg -hide_banner -nostdin -v error -f concat -safe 0 -i "$DIR/list.txt" \
-    -map 0:v -c copy -movflags +faststart "$RESULT"
+    -map 0:v -c copy "$RESULT"
 fi
 ls -lh "$RESULT"
 ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height,nb_frames,duration -of compact "$RESULT"

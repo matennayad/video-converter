@@ -162,6 +162,13 @@ function runsSection_() {
       else state = '❌ נכשל (לחצו לפרטים)';
       const w = CardService.newDecoratedText().setTopLabel(state).setText(esc_(r.title.replace(/^המרה: /, ''))).setWrapText(true);
       if (r.status === 'completed' && r.conclusion !== 'success') w.setOpenLink(CardService.newOpenLink().setUrl(r.url));
+      if (r.status === 'completed' && r.conclusion === 'success') {
+        const out = convertedFile_(r.title.replace(/^המרה: /, ''), r.started);
+        if (out) {
+          w.setButton(CardService.newTextButton().setText('▶️ פתח')
+            .setOpenLink(CardService.newOpenLink().setUrl(out).setOpenAs(CardService.OpenAs.FULL_SIZE)));
+        }
+      }
       s.addWidget(w);
     });
   } catch (err) {
@@ -170,6 +177,23 @@ function runsSection_() {
   s.addWidget(CardService.newTextButton().setText('רענן')
     .setOnClickAction(CardService.newAction().setFunctionName('onRefresh')));
   return s;
+}
+
+/** The converted file of a finished conversion: the newest file with the expected name, made after it started. */
+function convertedFile_(sourceName, startedAt) {
+  try {
+    const want = sourceName.replace(/\.[^.]+$/, '') + SUFFIX;
+    const files = DriveApp.getFilesByName(want);
+    let best = null;
+    while (files.hasNext()) {
+      const f = files.next();
+      if (f.getDateCreated() >= new Date(new Date(startedAt).getTime() - 5 * 60000) &&
+          (!best || f.getDateCreated() > best.getDateCreated())) best = f;
+    }
+    return best ? best.getUrl() : null;
+  } catch (e) {
+    return null;
+  }
 }
 
 function notify_(text) {

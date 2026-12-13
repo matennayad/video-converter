@@ -34,10 +34,15 @@ jobs:
         part: ${{ fromJSON(github.event.client_payload.parts || '[1,2,3,4,5,6,7,8]') }}
     steps:
       - uses: actions/checkout@v4
+      - name: Ready-made ffmpeg from the cache
+        uses: actions/cache@v4
+        with:
+          path: ~/ffbin
+          key: ffmpeg-static-v1
       - name: Download
-        run: scripts/fetch.sh input.video
+        run: scripts/prepare.sh
       - name: Convert
-        run: scripts/part.sh input.video ${{ matrix.part }} ${{ strategy.job-total }} out
+        run: scripts/part.sh ${{ matrix.part }} ${{ strategy.job-total }} out
       - name: Save part
         uses: actions/cache/save@v4
         with:
@@ -53,9 +58,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         if: needs.part.result == 'success'
-      - name: Install ffmpeg (in the background)
+      - name: Ready-made ffmpeg from the cache
         if: needs.part.result == 'success'
-        run: (sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg > /tmp/apt.log 2>&1; touch /tmp/apt.done) &
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/ffbin
+          key: ffmpeg-static-v1
+      - name: Get ffmpeg
+        if: needs.part.result == 'success'
+        run: scripts/ffmpeg.sh
       - name: Restore part 1
         if: needs.part.result == 'success' && fromJSON(env.PARTS) >= 1
         uses: actions/cache/restore@v4
@@ -142,9 +153,7 @@ jobs:
           fail-on-cache-miss: true
       - name: Join
         if: needs.part.result == 'success'
-        run: |
-          timeout 300 bash -c 'until [ -f /tmp/apt.done ]; do sleep 1; done'
-          scripts/join.sh out "$PARTS" output.mp4
+        run: scripts/join.sh out "$PARTS" output.mp4
       - name: Upload to Google Drive
         if: needs.part.result == 'success'
         run: scripts/upload.sh output.mp4
