@@ -503,7 +503,7 @@ function pollRequests() {
     let handled = [];
     try { handled = JSON.parse(props.getProperty('HANDLED') || '[]'); } catch (e) { handled = []; }
     const fresh = JSON.parse(r.getContentText()).workflow_runs.filter(w =>
-      handled.indexOf(w.id) < 0 && Date.now() - new Date(w.created_at).getTime() < 6 * 3600 * 1000);
+      handled.indexOf(w.id) < 0 && Date.now() - new Date(w.created_at).getTime() < 3600 * 1000);
     if (!fresh.length) return;
     fresh.forEach(w => handled.unshift(w.id));
     props.setProperty('HANDLED', JSON.stringify(handled.slice(0, 200)));
