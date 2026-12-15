@@ -1,8 +1,10 @@
 /*
 ==========================================================================
-🎬 ממיר וידאו: תוסף לגוגל דרייב
+🎬 ממיר ומעתיק: תוסף לגוגל דרייב
 
-ממיר סרטונים כבדים (למשל H.265) לקובץ H.264 קל שכל טלפון מנגן בלי קרטועים.
+שני כלים בסמל אחד בסרגל שבצד הדרייב:
+• 📄 העתקה ו-📦 ZIP של קבצים מסומנים, לתיקייה יומית ב"יוצר עותקים".
+• 🎬 המרת סרטונים: ממיר סרטונים כבדים (למשל H.265) לקובץ H.264 קל שכל טלפון מנגן בלי קרטועים.
 ההמרה רצה בענן (GitHub). הקובץ החדש (עם הסיומת "_קל.mp4") מופיע באותה תיקייה,
 או, אם הסרטון שותף איתכם, בתיקייה "סרטונים מומרים" בדרייב שלכם.
 
@@ -11,8 +13,9 @@
      GITHUB_TOKEN = מפתח הגישה מ-GitHub
      GITHUB_REPO  = matennayad/video-converter
 2️⃣ לחצו על הכפתור הכחול "לפריסה" ← "בדיקת הפריסות" ← "להתקין" ← "סיום"
-3️⃣ בגוגל דרייב, בסרגל שבצד, יופיע סמל חדש 🎬.
-   מסמנים סרטון, לוחצים על הסמל ← "המר ל-H.264".
+3️⃣ בגוגל דרייב, בסרגל שבצד, יופיע סמל חדש.
+   מסמנים קובץ, לוחצים על הסמל, ובוחרים: העתקה, ZIP, או (לסרטון) "המר ל-H.264".
+4️⃣ להמרה מהטלפון: ⏰ טריגרים ← הוספת טריגר ← pollRequests, מבוסס-זמן, טיימר דקות, כל דקה.
 ==========================================================================
 */
 
@@ -26,7 +29,7 @@ function onHomepage(e) {
   const card = CardService.newCardBuilder()
     .setHeader(CardService.newCardHeader().setTitle('🎬 ממיר וידאו'));
   card.addSection(CardService.newCardSection().addWidget(CardService.newTextParagraph()
-    .setText('סמנו סרטון אחד או יותר בדרייב, כדי להמיר אותם לקובץ קל שמתנגן חלק בטלפון.')));
+    .setText('סמנו קבצים בדרייב כדי להעתיק אותם או ליצור ZIP, או סרטון כדי להמיר אותו לקובץ קל שמתנגן חלק בטלפון.')));
   card.addSection(runsSection_());
   return card.build();
 }
@@ -37,9 +40,10 @@ function onDriveItemsSelected(e) {
   const videos = items.filter(i => isVideoMime_(i.mimeType) || i.mimeType === 'application/vnd.google-apps.shortcut');
   if (!videos.length) {
     const card = CardService.newCardBuilder()
-      .setHeader(CardService.newCardHeader().setTitle('🎬 ממיר וידאו'));
+      .setHeader(CardService.newCardHeader().setTitle('🗂️ ממיר ומעתיק'));
     card.addSection(CardService.newCardSection().addWidget(CardService.newTextParagraph()
-      .setText('הפריטים שסימנתם אינם סרטונים. סמנו קובץ וידאו.')));
+      .setText(items.length === 1 ? 'נבחר פריט אחד' : 'נבחרו ' + items.length + ' פריטים')));
+    card.addSection(copierSection_());
     card.addSection(runsSection_());
     return card.build();
   }
@@ -66,8 +70,25 @@ function onDriveItemsSelected(e) {
     .setBackgroundColor('#216ec8')
     .setOnClickAction(CardService.newAction().setFunctionName('onConvert')));
   card.addSection(s);
+  card.addSection(copierSection_());
   card.addSection(runsSection_());
   return card.build();
+}
+
+/** כפתורי ההעתקה וה-ZIP (המעתיק המהיר) */
+function copierSection_() {
+  const s = CardService.newCardSection().setHeader('העתקה');
+  s.addWidget(CardService.newTextButton()
+    .setText('📄 העתק לאחסון (בתיקייה יומית)')
+    .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+    .setBackgroundColor('#4285F4')
+    .setOnClickAction(CardService.newAction().setFunctionName('processCopy')));
+  s.addWidget(CardService.newTextButton()
+    .setText('📦 צור ZIP (בתיקייה יומית)')
+    .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+    .setBackgroundColor('#E37400')
+    .setOnClickAction(CardService.newAction().setFunctionName('processZip')));
+  return s;
 }
 
 const REQUIRED_SCOPES = [
@@ -531,4 +552,163 @@ function notice_(message) {
     contentType: 'application/json',
     payload: JSON.stringify({event_type: 'notice', client_payload: {message: String(message).slice(0, 200)}})
   });
+}
+
+// ---------- המעתיק המהיר: העתקה ו-ZIP לתיקייה יומית ----------
+
+const TARGET_FOLDER_NAME = 'יוצר עותקים';
+const MAX_ZIP_SIZE = 50 * 1024 * 1024; // 50MB
+
+function processCopy(e) {
+  var items = e.drive.selectedItems;
+  // שיפור: יצירת תיקייה עם תאריך
+  var targetFolder = getTargetFolderWithDate();
+  var createdFiles = [];
+  var errors = [];
+
+  items.forEach(function(item) {
+    try {
+      var file = getRealFile(item.id); // שיפור: טיפול בקיצורי דרך
+      // שיפור: הוספת שעה לשם הקובץ למניעת כפילויות
+      var timeString = Utilities.formatDate(new Date(), "Asia/Jerusalem", "HH-mm");
+      var newName = file.getName().replace(/\.[^/.]+$/, "") + " (" + timeString + ")";
+
+      var newFile = file.makeCopy(newName, targetFolder);
+      createdFiles.push({ name: newFile.getName(), url: newFile.getUrl() });
+    } catch (err) {
+      errors.push(item.title);
+    }
+  });
+
+  return createResultCard(createdFiles, errors, targetFolder, false);
+}
+
+function processZip(e) {
+  var items = e.drive.selectedItems;
+  var targetFolder = getTargetFolderWithDate();
+  var blobs = [];
+  var totalSize = 0;
+  var fileNames = [];
+  var errors = [];
+
+  for (var i = 0; i < items.length; i++) {
+    try {
+      if (items[i].mimeType === "application/vnd.google-apps.folder") {
+        return createNotification("שגיאה: לא ניתן לכווץ תיקיות.");
+      }
+
+      var file = getRealFile(items[i].id); // טיפול בקיצורי דרך
+      totalSize += file.getSize();
+
+      if (totalSize > MAX_ZIP_SIZE) {
+        return createNotification("שגיאה: הקבצים גדולים מ-50MB.");
+      }
+      blobs.push(file.getBlob());
+      fileNames.push(file.getName());
+    } catch (err) {
+      errors.push(items[i].title);
+    }
+  }
+
+  if (blobs.length === 0) return createNotification("לא נבחרו קבצים תקינים.");
+
+  var timeString = Utilities.formatDate(new Date(), "Asia/Jerusalem", "yyyy-MM-dd_HH-mm");
+  var zipName = (blobs.length === 1 ? fileNames[0] : "Archive_" + timeString) + ".zip";
+
+  try {
+    var zipBlob = Utilities.zip(blobs, zipName);
+    var newFile = targetFolder.createFile(zipBlob);
+    var createdFiles = [{ name: newFile.getName(), url: newFile.getUrl() }];
+    return createResultCard(createdFiles, errors, targetFolder, true);
+  } catch (err) {
+    return createNotification("שגיאה ביצירת ה-ZIP.");
+  }
+}
+
+// --- פונקציות עזר משופרות ---
+
+/**
+ * מזהה אם זה קיצור דרך ומחזיר את הקובץ האמיתי
+ */
+function getRealFile(id) {
+  var file = DriveApp.getFileById(id);
+  // בדיקה אם זה קיצור דרך (MimeType)
+  if (file.getMimeType() === "application/vnd.google-apps.shortcut") {
+    var targetId = file.getTargetId();
+    if (targetId) {
+      return DriveApp.getFileById(targetId);
+    }
+  }
+  return file;
+}
+
+/**
+ * יוצר מבנה: תיקייה ראשית -> תיקיית תאריך (למשל: 2023-11-25)
+ */
+function getTargetFolderWithDate() {
+  var mainFolder;
+  var folders = DriveApp.getFoldersByName(TARGET_FOLDER_NAME);
+
+  if (folders.hasNext()) {
+    mainFolder = folders.next();
+  } else {
+    mainFolder = DriveApp.createFolder(TARGET_FOLDER_NAME);
+  }
+
+  var dateString = Utilities.formatDate(new Date(), "Asia/Jerusalem", "yyyy-MM-dd");
+  var subFolders = mainFolder.getFoldersByName(dateString);
+
+  if (subFolders.hasNext()) {
+    return subFolders.next();
+  } else {
+    return mainFolder.createFolder(dateString);
+  }
+}
+
+function createResultCard(files, errors, folder, isZip) {
+  var builder = CardService.newCardBuilder();
+  var section = CardService.newCardSection();
+
+  var title = (errors.length > 0 && files.length === 0) ? "❌ נכשל" : "✅ הושלם!";
+  builder.setHeader(CardService.newCardHeader().setTitle(title));
+
+  if (errors.length > 0) {
+    section.addWidget(CardService.newTextParagraph().setText("שגיאות: " + errors.join(", ")));
+  }
+
+  if (files.length > 0) {
+    section.addWidget(CardService.newTextParagraph().setText(isZip ? "נוצר ZIP:" : "נוצרו עותקים:"));
+    if (files.length === 1) {
+      section.addWidget(CardService.newTextButton()
+        .setText("👁️ פתח קובץ")
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setBackgroundColor("#4285F4")
+        .setOpenLink(CardService.newOpenLink().setUrl(files[0].url).setOpenAs(CardService.OpenAs.FULL_SIZE)));
+    } else {
+      section.addWidget(CardService.newTextParagraph().setText("הקבצים ממתינים בתיקייה."));
+    }
+  }
+
+  section.addWidget(CardService.newDivider());
+
+  section.addWidget(CardService.newTextButton()
+    .setText("📂 פתח תיקייה (" + folder.getName() + ")")
+    .setOpenLink(CardService.newOpenLink().setUrl(folder.getUrl()).setOpenAs(CardService.OpenAs.FULL_SIZE)));
+
+  // --- שיפור: כפתור חזרה להתחלה ---
+  var navAction = CardService.newAction().setFunctionName('popToRoot');
+  section.addWidget(CardService.newTextButton()
+    .setText("🔄 בצע פעולה נוספת")
+    .setOnClickAction(navAction));
+
+  builder.addSection(section);
+  return CardService.newActionResponseBuilder()
+    .setNavigation(CardService.newNavigation().pushCard(builder.build()))
+    .build();
+}
+
+function createNotification(text) {
+  return CardService.newActionResponseBuilder()
+    .setNotification(CardService.newNotification().setText(text))
+    .build();
 }

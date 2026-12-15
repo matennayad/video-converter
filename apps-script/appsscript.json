@@ -13,7 +13,7 @@
   ],
   "addOns": {
     "common": {
-      "name": "ממיר וידאו",
+      "name": "ממיר ומעתיק",
       "logoUrl": "https://www.gstatic.com/images/icons/material/system/1x/movie_black_48dp.png",
       "layoutProperties": {
         "primaryColor": "#216ec8"
