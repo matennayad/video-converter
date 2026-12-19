@@ -58,6 +58,6 @@ echo "Part $PART of $PARTS: ${START}s to ${END}s (video is ${DUR}s at ${FPS} fps
 ffmpeg -hide_banner -nostdin -loglevel error -stats -stats_period 20 \
   "${SEEK[@]}" "${NET[@]}" -i "$IN" "${LIMIT[@]}" -map 0:v:0 -an -sn -dn \
   -vf "$VF" -fpsmax 30 \
-  -c:v libx264 -preset veryfast -crf 23 -profile:v high -level 4.0 \
+  -c:v libx264 -preset medium -crf 27 -profile:v high -level 4.0 \
   "$OUT/part_$PART.mp4"
 ls -l "$OUT"

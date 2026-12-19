@@ -18,7 +18,7 @@ NET=(-reconnect 1 -reconnect_on_network_error 1 -reconnect_delay_max 10)
 START=$(date +%s)
 if [ -n "$(ffprobe -v error "${NET[@]}" -select_streams a:0 -show_entries stream=index -of csv=p=0 "$IN")" ]; then
   ffmpeg -hide_banner -nostdin -v error "${NET[@]}" -i "$IN" -map 0:a:0 -vn -sn -dn \
-    -c:a aac -ac 2 -b:a 128k "$OUT/audio.m4a"
+    -c:a aac -ac 2 -b:a 64k "$OUT/audio.m4a"
   echo "Sound converted in $(( $(date +%s) - START ))s"
 else
   echo "This video has no sound" > "$OUT/no-audio.txt"
